@@ -1,5 +1,5 @@
 import {AUTOMATION_FLAG,REQUEST_FLAG,ITEM_AUTOMATIONS,DAMAGE_TYPES,automationFor,createV2Items} from './item-automation-catalog.mjs';
-import {createItemAutomationEngine,effectMeta,shieldSigil} from './item-automation-engine.mjs';
+import {readModes,packModes,createItemAutomationEngine,effectMeta,shieldSigil} from './item-automation-engine.mjs';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let engine;
 const report=error=>{console.error('QUEDAÇO | Itens V2',error);ui.notifications.error(error.message);};
@@ -196,8 +196,8 @@ export function registerItemAutomations(){
   Hooks.on('deleteActiveEffect',effect=>{
     const meta=effectMeta(effect);if(meta?.kind!=='see-invisible'||!engine.leader())return;
     void fromUuid(meta.tokenUuid).then(async token=>{
-      if(!token)return;const modes=clone(token.detectionModes).filter(m=>m.id!=='seeInvisibility');
-      if(meta.previousMode)modes.push(meta.previousMode);await token.update({detectionModes:modes});
+      if(!token)return;const modes=readModes(token.detectionModes,clone).filter(m=>m.id!=='seeInvisibility');
+      if(meta.previousMode)modes.push(meta.previousMode);await token.update({detectionModes:packModes(token.detectionModes,modes)});
     }).catch(report);
   });
   Hooks.on('preUpdateToken',(token,changed,options)=>{
@@ -220,13 +220,15 @@ if(globalThis.Hooks){
       game.settings.register('quedaco-monstros',key,{name,hint:'Criação da mesa, não regra oficial do Skyfall.',scope:'world',config:true,type:Number,default:initial,onChange:value=>{if(!(value>0))ui.notifications.warn('O valor precisa ser maior que zero.');}});
     }
   });
+  // O Foundry 14 não aceita reutilizar um campo que já pertence a outro esquema.
+  const freshFields=fields=>Object.fromEntries(Object.entries(fields).map(([key,field])=>[key,new field.constructor({...field.options})]));
   Hooks.once('init',()=>{
     if(game.system.id!=='skyfall')return;
     // Skyfall 1.0.1 lists climbing as a movement mode but omits its numeric schema field.
     for(const type of ['character','npc','partner']){
       const Base=CONFIG.Actor.dataModels[type];if(!Base||Base.schema.getField('movement.climb'))continue;
       CONFIG.Actor.dataModels[type]=class QuedacoClimbingData extends Base{
-        static defineSchema(){const schema=super.defineSchema();schema.movement=new foundry.data.fields.SchemaField({...schema.movement.fields,
+        static defineSchema(){const schema=super.defineSchema();schema.movement=new foundry.data.fields.SchemaField({...freshFields(schema.movement.fields),
           climb:new foundry.data.fields.NumberField({required:true,initial:0,min:0,label:'Escalada'})});return schema;}
       };
     }

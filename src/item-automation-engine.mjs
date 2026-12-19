@@ -3,6 +3,13 @@ export const effectMeta=effect=>effect?.getFlag?.(ITEM_SCOPE,'itemEffect')??effe
 export const shieldSigil=item=>Array.from(item?.actor?.items??[]).find(i=>i.type==='sigil'&&i.system.item===item.uuid&&i.getFlag?.('quedaco-monstros','itemAutomationSupport')==='illuminator');
 const get=(doc,key)=>doc?.getFlag?.(ITEM_SCOPE,key);
 const change=(key,value,mode=5)=>({key,value:String(value),mode,priority:50});
+// Foundry 13 guarda os modos de detecção do token em lista; o 14, em objeto por id.
+export const readModes=(modes,clone=structuredClone)=>{const copy=clone(modes??[]);return Array.isArray(copy)?copy:Object.entries(copy).map(([id,mode])=>({id,...mode}));};
+export const packModes=(current,list)=>{
+  if(!current||Array.isArray(current))return list;
+  const next=Object.fromEntries(list.map(({id,...mode})=>[id,mode]));
+  return typeof globalThis._replace==='function'?globalThis._replace(next):next;
+};
 export function potionEffect(spec,{walk=0,damageType,sceneId,itemUuid,seconds,worldTime=0}={}){
   const changes=[],statuses=[];
   if(spec.id==='climb')changes.push(change('system.movement.climb',walk));
@@ -48,9 +55,9 @@ export function createItemAutomationEngine({game,resolve,roll,damage,attack,post
     if(meta?.kind==='see-invisible'){
       const token=await resolve(meta.tokenUuid);
       if(token){
-        const modes=clone(token.detectionModes??[]).filter(m=>m.id!=='seeInvisibility');
+        const modes=readModes(token.detectionModes,clone).filter(m=>m.id!=='seeInvisibility');
         if(meta.previousMode)modes.push(clone(meta.previousMode));
-        await token.update({detectionModes:modes});
+        await token.update({detectionModes:packModes(token.detectionModes,modes)});
       }
     }
     await effect.delete();
@@ -223,12 +230,12 @@ export function createItemAutomationEngine({game,resolve,roll,damage,attack,post
           const data=potionEffect(spec,{walk:actor.system.movement.walk,damageType:req.damageType,sceneId:source.parent.id,itemUuid:item.uuid,worldTime:game.time.worldTime,seconds:config.seconds});
           if(spec.id==='resistance'&&actor.system.modifiers.damage.taken[req.damageType]==='imunity')throw Error('O personagem já é imune a esse dano.');
           if(spec.id==='see-invisible'){
-            const modes=clone(source.detectionModes??[]),previous=modes.find(m=>m.id==='seeInvisibility');
+            const modes=readModes(source.detectionModes,clone),previous=modes.find(m=>m.id==='seeInvisibility');
             data.flags['quedaco-monstros'].itemEffect={...data.flags['quedaco-monstros'].itemEffect,tokenUuid:source.uuid,previousMode:previous??null};
             const next=modes.filter(m=>m.id!=='seeInvisibility');
             next.push({id:'seeInvisibility',enabled:true,range:Math.max(config.range,previous?.enabled?(previous.range<0?Infinity:previous.range):0)});
             if(!Number.isFinite(next.at(-1).range))next.at(-1).range=-1;
-            await source.update({detectionModes:next});undo.push(()=>source.update({detectionModes:modes}));
+            await source.update({detectionModes:packModes(source.detectionModes,next)});undo.push(()=>source.update({detectionModes:packModes(source.detectionModes,modes)}));
           }
           const [effect]=await actor.createEmbeddedDocuments('ActiveEffect',[data]);undo.push(()=>effect.delete());
         }
